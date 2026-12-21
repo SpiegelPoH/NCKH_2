@@ -4,18 +4,20 @@ export const FindingStatusSchema = z.enum([
   "MATCH",
   "MISMATCH",
   "DEVIATION",
-  "GRAY_ZONE",
+  "AMBIGUOUS",
 ]);
 
-export const TextSpanSchema = z.object({
-  start: z.number().int().nonnegative().default(0),
-  end: z.number().int().nonnegative().default(0),
-  text: z.string().default(""),
-});
+export const TextSpanSchema = z
+  .object({
+    start: z.number().int().nonnegative().default(0),
+    end: z.number().int().nonnegative().default(0),
+    text: z.string().default(""),
+  })
+  .refine((span) => span.end > span.start);
 
 export const FindingSchema = z.object({
   id: z.string(),
-  status: FindingStatusSchema.default("GRAY_ZONE"),
+  status: FindingStatusSchema.default("AMBIGUOUS"),
   node_id: z.string().nullable().default(null),
   summary: z.string().default(""),
   source_span: TextSpanSchema.nullable().default(null),
