@@ -1,0 +1,1 @@
+﻿:root { --font-sans: "Be Vietnam Pro", system-ui, sans-serif; --font-mono: "JetBrains Mono", ui-monospace, monospace; } html, body { margin: 0; font-family: var(--font-sans); line-height: 1.6; } .font-mono, code, pre { font-family: var(--font-mono); font-variant-numeric: tabular-nums; } .tabular-nums { font-variant-numeric: tabular-nums; }
