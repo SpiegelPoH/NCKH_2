@@ -1,9 +1,16 @@
-import { useAnalysisStore } from "../store/useAnalysisStore";
+import {
+  truncateAtSentenceBoundary,
+  useAnalysisStore,
+} from "../store/useanalysisstore";
 
-const DEFAULT_MAX_CHARS = 5000;
+const DEFAULT_MAX_SOURCE_CHARS = 5000;
+const DEFAULT_MAX_REFERENCE_CHARS = 5000;
 const DEFAULT_TIMEOUT_MS = 20000;
 
-function parsePositiveIntEnv(raw: string | undefined, fallback: number): number {
+function parsePositiveIntEnv(
+  raw: string | undefined,
+  fallback: number
+): number {
   if (!raw) return fallback;
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -12,13 +19,16 @@ function parsePositiveIntEnv(raw: string | undefined, fallback: number): number 
 export interface AnalyzeRequestPayload {
   sourceText: string;
   referenceText: string;
-  maxChars?: number;     
-  timeoutMs?: number;    
+  maxSourceChars?: number;
+  maxReferenceChars?: number;
+  timeoutMs?: number;
 }
 
 export interface AnalyzeServiceResult {
   ok: boolean;
   error?: string;
+  sourceTruncated: boolean;
+  referenceTruncated: boolean;
 }
 
 function getApiBaseUrl(): string {
@@ -29,13 +39,18 @@ function getApiBaseUrl(): string {
 export async function analyzeDocuments(
   payload: AnalyzeRequestPayload
 ): Promise<AnalyzeServiceResult> {
-  const maxChars =
-    payload.maxChars ??
+  const sourceLimit =
+    payload.maxSourceChars ??
     parsePositiveIntEnv(
-      import.meta.env.VITE_MAX_CHARS as string | undefined,
-      DEFAULT_MAX_CHARS
+      import.meta.env.VITE_MAX_SOURCE_CHARS as string | undefined,
+      DEFAULT_MAX_SOURCE_CHARS
     );
-
+  const referenceLimit =
+    payload.maxReferenceChars ??
+    parsePositiveIntEnv(
+      import.meta.env.VITE_MAX_REFERENCE_CHARS as string | undefined,
+      DEFAULT_MAX_REFERENCE_CHARS
+    );
   const timeoutMs =
     payload.timeoutMs ??
     parsePositiveIntEnv(
@@ -43,13 +58,21 @@ export async function analyzeDocuments(
       DEFAULT_TIMEOUT_MS
     );
 
-  const sourceText = payload.sourceText.slice(0, maxChars).trim();
-  const referenceText = payload.referenceText.slice(0, maxChars).trim();
+  const sourceCut = truncateAtSentenceBoundary(payload.sourceText, sourceLimit);
+  const referenceCut = truncateAtSentenceBoundary(
+    payload.referenceText,
+    referenceLimit
+  );
+
+  const sourceText = sourceCut.text.trim();
+  const referenceText = referenceCut.text.trim();
 
   if (!sourceText || !referenceText) {
     return {
       ok: false,
       error: "Vui lòng nhập đủ cả văn bản nguồn và văn bản đối chiếu.",
+      sourceTruncated: sourceCut.truncated,
+      referenceTruncated: referenceCut.truncated,
     };
   }
 
@@ -75,32 +98,49 @@ export async function analyzeDocuments(
     });
 
     if (!response.ok) {
-      const message = `Máy chủ phân tích trả về mã lỗi ${response.status}.`;
+      const errorDetail = (await response.text().catch(() => "")).trim();
+      const message = errorDetail
+        ? `Máy chủ phân tích trả về mã lỗi ${response.status}: ${errorDetail.slice(0, 200)}`
+        : `Máy chủ phân tích trả về mã lỗi ${response.status}.`;
       useAnalysisStore.setState({ isLoading: false, error: message });
-      return { ok: false, error: message };
+      return {
+        ok: false,
+        error: message,
+        sourceTruncated: sourceCut.truncated,
+        referenceTruncated: referenceCut.truncated,
+      };
     }
 
     const rawData: unknown = await response.json();
-    const isValid = useAnalysisStore
-      .getState()
-      .setAnalysisResultFromRaw(rawData);
+    const isValid = useAnalysisStore.getState().setAnalysisResultFromRaw(rawData);
 
     if (!isValid) {
       return {
         ok: false,
         error: "Dữ liệu phân tích không khớp schema Zod.",
+        sourceTruncated: sourceCut.truncated,
+        referenceTruncated: referenceCut.truncated,
       };
     }
 
-    return { ok: true };
+    return {
+      ok: true,
+      sourceTruncated: sourceCut.truncated,
+      referenceTruncated: referenceCut.truncated,
+    };
   } catch (err) {
     const isAbort = err instanceof DOMException && err.name === "AbortError";
     const message = isAbort
-      ? "Yêu cầu phân tích quá thời gian chờ."
-      : "Không thể kết nối tới máy chủ.";
+      ? "Yêu cầu phân tích quá thời gian chờ (timeout)."
+      : "Không thể kết nối tới máy chủ phân tích.";
 
     useAnalysisStore.setState({ isLoading: false, error: message });
-    return { ok: false, error: message };
+    return {
+      ok: false,
+      error: message,
+      sourceTruncated: sourceCut.truncated,
+      referenceTruncated: referenceCut.truncated,
+    };
   } finally {
     window.clearTimeout(timeoutId);
   }
