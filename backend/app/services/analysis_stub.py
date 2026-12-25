@@ -11,7 +11,6 @@ from schemas.analysis import (
     TextSpan,
 )
 
-
 def _safe_span(text: str, quote: str) -> TextSpan:
     if not text:
         return TextSpan(start=0, end=1, quote="")
